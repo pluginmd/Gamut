@@ -1649,6 +1649,27 @@ describe('AgentDurableObject and the pack of its workspace', () => {
     expect(kvOf(agent.ctx).get('workspace-pack')).toEqual({ generation: GENERATION, changed: ['media/launch.mp4'] })
   })
 
+  it('keeps no pack sealed with 500 stale files: the next start copies the files one by one', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    const agent = stopping()
+    agent.r2.seed('AGENTS.md', 'Answer in one sentence.')
+    await agent.object.sealPack(GENERATION, Array.from({ length: 500 }, (_, i) => `notes/${i}.md`))
+
+    agent.container.running = false
+    internalsOf(agent.object).onContainerExit('code 0')
+
+    expect(kvOf(agent.ctx).get('workspace-pack')).toBeUndefined()
+    const asked: string[] = []
+    Object.assign(agent.object, {
+      containerFetch: listingContainer(agent.object, async (req: Request) => {
+        asked.push(new URL(req.url).pathname)
+        return Response.json({ summary: 'restored' })
+      }),
+    })
+    expect(await internalsOf(agent.object).restoreWorkspace()).toBe(true)
+    expect(asked).toEqual(['/restore'])
+  })
+
   it('removes every other pack once a newer one is current: the one the start took, and one a failed stop never sealed', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {})
     const agent = stopping()

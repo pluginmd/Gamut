@@ -111,7 +111,8 @@ const REMOVAL_JOBS_AT_ONCE = 1000
 // out, which becomes current only once it has exited cleanly.
 const PACK_KEY = 'workspace-pack'
 const PACK_PENDING_KEY = 'workspace-pack-pending'
-// Past this many changed paths a pack saves too little: the next start copies the files one by one.
+// Past this many changed paths a pack saves too little, and its restore would read each path from R2
+// within one request, over Cloudflare's limit on calls per request: the next start copies the files one by one.
 const PACK_CHANGED_MAX = 500
 // The container's requests for a pack and its manifest, by generation.
 const PACK = /^\/pack\/([0-9a-f-]{36}\.(?:tar\.zst|json))$/
@@ -954,6 +955,11 @@ export class AgentDurableObject extends DurableObject<Env> {
    */
   async sealPack(generation: string, stale: string[]): Promise<void> {
     this.refuseWithoutContainer()
+    if (stale.length >= PACK_CHANGED_MAX) {
+      console.log(`[AgentDurableObject ${this.agentName()}] pack ${generation} has ${stale.length} stale files; the next start copies the files one by one`)
+      this.ctx.storage.kv.delete(PACK_PENDING_KEY)
+      return
+    }
     this.ctx.storage.kv.put(PACK_PENDING_KEY, { generation, changed: stale } satisfies PackRecord)
   }
 
